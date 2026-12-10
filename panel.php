@@ -243,6 +243,35 @@ if ($verCalendario) {
                             ORDER BY c.fecha_hora LIMIT 1000")->fetchAll(PDO::FETCH_ASSOC);
   } catch (PDOException $e) { $errorCarga = mensajeError($e); $verCalendario = false; }
 }
+//Vista para consultar veterinarios
+$verAgrupadoVet = ($obj === 'veterinario' && ($_GET['vista'] ?? '') !== 'tabla');
+$vetsAgrupados = [];
+if ($verAgrupadoVet) {
+  try {
+    $sqlVet = "SELECT v.*,
+                      c.IdCita, c.fecha_hora, c.motivo_consulta, c.estatus_cita,
+                      m.nombre AS mascota, m.especie
+               FROM veterinario v
+               LEFT JOIN cita_medica c ON c.IdVeterinario = v.IdVeterinario
+               LEFT JOIN mascota m ON m.IdMascota = c.IdMascota
+               ORDER BY v.nombre ASC, c.fecha_hora DESC";
+    foreach ($db->query($sqlVet)->fetchAll(PDO::FETCH_ASSOC) as $r) {
+      $idV = $r['IdVeterinario'];
+      if (!isset($vetsAgrupados[$idV])) {
+        $vetsAgrupados[$idV] = [
+          'info'  => $r,
+          'citas' => []
+        ];
+      }
+      if (!empty($r['IdCita'])) {
+        $vetsAgrupados[$idV]['citas'][] = $r;
+      }
+    }
+  } catch (PDOException $e) {
+    $errorCarga = mensajeError($e);
+    $verAgrupadoVet = false;
+  }
+}
 
 // Listas desplegables: se elige por nombre, no por número de Id
 $consultasLookup = [
@@ -389,12 +418,94 @@ tailwind.config = { theme: { extend: {
       </article>
       <?php endforeach; ?>
     </div>
+    
     <?php elseif ($verCalendario): ?>
     <div class="mt-5 flex gap-2 text-sm font-bold">
       <span class="px-4 py-1.5 rounded-full bg-brand text-white">Calendario</span>
       <a href="?t=cita_medica&vista=tabla" class="px-4 py-1.5 rounded-full border-2 border-brand text-brand-dark hover:bg-mint-100">Ver como tabla</a>
     </div>
     <div id="cal" class="mt-5"></div>
+    <?php if ($obj === 'mascota' || $obj === 'cita_medica' || $obj === 'veterinario'): ?>
+    <div class="mt-5 flex gap-2 text-sm font-bold">
+      <a href="?t=<?= h($obj) ?>" class="px-4 py-1.5 rounded-full border-2 border-brand text-brand-dark hover:bg-mint-100">
+        <?= $obj === 'mascota' ? 'Ver como tarjetas' : ($obj === 'cita_medica' ? 'Ver como calendario' : 'Por veterinario') ?>
+      </a>
+      <span class="px-4 py-1.5 rounded-full bg-brand text-white">Tabla</span>
+    </div>
+    <?php endif; ?>
+      <?php elseif ($verAgrupadoVet): ?>
+    <div class="mt-5 flex gap-2 text-sm font-bold">
+      <span class="px-4 py-1.5 rounded-full bg-brand text-white">Por veterinario</span>
+      <a href="?t=veterinario&vista=tabla" class="px-4 py-1.5 rounded-full border-2 border-brand text-brand-dark hover:bg-mint-100">Ver como tabla</a>
+    </div>
+
+    <div class="mt-5 grid md:grid-cols-2 gap-5">
+      <?php foreach ($vetsAgrupados as $idV => $grupo): $v = $grupo['info']; ?>
+      <article data-tarjeta class="bg-white rounded-3xl shadow-soft border border-mint-100 p-6 flex flex-col justify-between">
+        <div>
+          <div class="flex items-start justify-between gap-3 border-b border-mint-100 pb-4">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="font-extrabold text-lg text-brand-deep truncate"><?= h($v['nombre']) ?></h2>
+                <?php if (!empty($v['estado'])): ?>
+                  <span class="text-xs font-bold rounded-full px-2.5 py-0.5 <?= strtolower($v['estado']) === 'activo' ? 'bg-mint-100 text-brand-dark' : 'bg-gray-200 text-gray-700' ?>">
+                    <?= h($v['estado']) ?>
+                  </span>
+                <?php endif; ?>
+              </div>
+              <?php if (!empty($v['especialidad'])): ?>
+                <span class="inline-block mt-1.5 text-xs font-bold bg-mint-50 text-brand-dark border border-mint-200 rounded-full px-3 py-0.5">
+                  <?= h($v['especialidad']) ?>
+                </span>
+              <?php endif; ?>
+              <p class="text-xs text-ink-soft mt-1.5">
+                <?= !empty($v['cedula']) ? 'Cédula: ' . h($v['cedula']) . ' · ' : '' ?>
+                <?= h($v['telefono'] ?? '') ?>
+                <?= !empty($v['correo']) ? ' · ' . h($v['correo']) : '' ?>
+              </p>
+            </div>
+            <span class="shrink-0 text-xs font-extrabold bg-mint-50 text-brand-deep border border-mint-200 rounded-full px-3 py-1">
+              <?= count($grupo['citas']) ?> cita(s)
+            </span>
+          </div>
+
+          <div class="mt-4">
+            <p class="text-xs font-bold uppercase tracking-wider text-gray-400 mb-2">Citas asignadas</p>
+            <?php if (empty($grupo['citas'])): ?>
+              <p class="text-sm text-ink-soft italic">Sin citas registradas.</p>
+            <?php else: ?>
+              <ul class="space-y-2 max-h-52 overflow-y-auto pr-1">
+                <?php foreach ($grupo['citas'] as $c): ?>
+                <li class="rounded-2xl bg-mint-50/70 border border-mint-100 px-3.5 py-2.5 flex items-center justify-between gap-2 text-sm">
+                  <div class="min-w-0">
+                    <p class="font-bold text-ink truncate">
+                      <?= h($c['mascota'] ?? 'Mascota #' . $c['IdMascota']) ?>
+                      <?php if (!empty($c['especie'])): ?>
+                        <span class="font-normal text-xs text-ink-soft">(<?= h($c['especie']) ?>)</span>
+                      <?php endif; ?>
+                    </p>
+                    <p class="text-xs text-ink-soft truncate">
+                      <?= h(fmtCelda($c['fecha_hora'], 'datetime')) ?> · <?= h($c['motivo_consulta']) ?>
+                    </p>
+                  </div>
+                  <span class="shrink-0 text-[11px] font-bold px-2.5 py-0.5 rounded-full
+                    <?= $c['estatus_cita'] === 'Programada' ? 'bg-amber-100 text-amber-800' :
+                       ($c['estatus_cita'] === 'Finalizada' ? 'bg-mint-100 text-brand-dark' : 'bg-gray-200 text-gray-700') ?>">
+                    <?= h($c['estatus_cita']) ?>
+                  </span>
+                </li>
+                <?php endforeach; ?>
+              </ul>
+            <?php endif; ?>
+          </div>
+        </div>
+      </article>
+      <?php endforeach; ?>
+
+      <?php if (!$vetsAgrupados && !$errorCarga): ?>
+        <p class="text-sm text-ink-soft">Aún no hay veterinarios registrados.</p>
+      <?php endif; ?>
+    </div> 
     <?php else: ?>
     <?php if ($obj === 'mascota' || $obj === 'cita_medica'): ?>
     <div class="mt-5 flex gap-2 text-sm font-bold">
